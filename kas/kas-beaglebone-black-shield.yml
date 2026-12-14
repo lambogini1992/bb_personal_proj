@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+header:
+  version: 16
+  includes:
+    - kas/kas-beaglebone-black.yml
+
+local_conf_header:
+  bb-shield: |
+    # Keep the stock DTB and deploy directory intact.
+    TMPDIR = "${TOPDIR}/tmp-shield"
+    MACHINEOVERRIDES:append = ":bbshield"
+    PACKAGECONFIG:remove:pn-bluez5 = "obex-profiles"
+    NOINST_TOOLS_READLINE:pn-bluez5 = "tools/btmgmt"
+    WKS_FILE = "bbshield.wks"
+    IMAGE_BOOT_FILES = "MLO u-boot.img zImage am335x-boneblack.dtb devicetree/bbshield.dtbo;bbshield.dtbo bbshield-boot/bbshield-lcd.dtb;bbshield-lcd.dtb bbshield-boot/boot.scr;boot.scr"
+    do_image_wic[depends] += "bbshield-overlay:do_deploy"

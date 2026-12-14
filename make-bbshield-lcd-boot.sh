@@ -1,0 +1,1 @@
+meta-bb-custom/recipes-bsp/bbshield-overlay/files/make-bbshield-lcd-boot.sh

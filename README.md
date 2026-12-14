@@ -6,6 +6,10 @@ Scarthgap, `MACHINE = "beaglebone-yocto"`, and the `poky` distribution. It
 pins Poky to a commit and uses its `meta`, `meta-poky`, and `meta-yocto-bsp`
 layers. The reference BSP selects `linux-yocto` and U-Boot.
 
+For the 3.5-inch Waveshare display and CYW43012 board, see the
+[shield bring-up guide](SHIELD.md) **before mounting the shield**.
+That build loads `bbshield.dtbo` from microSD to reserve pins shared with HDMI and eMMC.
+
 ## Prepare the host
 
 Use a supported Linux host with at least 90 GB free disk space and 8 GB RAM.
@@ -87,11 +91,46 @@ sync
 Use the whole-card device for either command, and verify it before writing.
 
 Insert the card and power the board. If it boots the existing eMMC system, hold
-the board's boot button while applying power to select the SD card. Connect a
-3.3 V TTL serial adapter to the debug header and use 115200 baud, 8N1. For
-example, after installing `picocom`, run `picocom -b 115200 /dev/ttyUSB0`.
+the board's boot button while applying power to select the SD card.
 Configure accounts, credentials, and services in a project layer before
 deploying the image.
+
+## UART0 debug console
+
+With power off, connect a **3.3 V TTL** adapter to the
+[J1 serial header](https://docs.beagleboard.org/boards/beaglebone/black/ch07.html).
+The white dot marks pin 1. Leave the adapter's power wire disconnected.
+
+| BeagleBone Black | USB serial adapter |
+| --- | --- |
+| J1 pin 1 (GND) | GND |
+| J1 pin 4 (UART0 RX) | TXD |
+| J1 pin 5 (UART0 TX) | RXD |
+
+Close other serial terminals, including Minicom. Open just one terminal
+at 115200 baud, 8N1, with flow control and local echo disabled.
+
+```sh
+picocom --baud 115200 --databits 8 --parity n --stopbits 1 --flow n /dev/ttyUSB0
+```
+
+Power on the board. At the `ttyS0` login prompt, type a single letter.
+It should appear once. Erase it with Backspace. Exit picocom with Ctrl-A,
+then Ctrl-X.
+
+Boot messages only confirm the board's TX path. If typing has no effect
+or the board repeats its own output, check the ground and the two signal
+wires. Keep J1 pin 4 driven by the adapter's TXD during normal use.
+On the [Rev C schematic, sheet 4](https://www.ti.com/lit/df/tidry57/tidry57.pdf#page=8),
+buffer U15 separates J1 pin 4 from the processor's RX pull-up. An open
+pin 4 can therefore behave differently from a connected, idle TXD.
+
+To isolate an RX fault, disconnect the adapter from J1 and keep its USB
+plug connected to the host. Join the adapter's TXD and RXD at the ends of
+the two wires and type in picocom. Each character should appear once.
+If nothing appears, repeat with a short jumper directly at the adapter.
+If only the direct test passes, replace the wires. If both tests fail,
+try another 3.3 V TTL adapter. Remove the jumper before reconnecting J1.
 
 ## Customization
 
@@ -162,15 +201,101 @@ FTDI adapter appears in `lsusb`, check the separate mini-USB data cable and
 the board's gadget startup log. The `udhcpc` lease request is for wired
 `eth0`. USB networking uses a static address and works without a DHCP lease.
 
-The BeagleBone image enables OpenSSH through `IMAGE_FEATURES` in
-[`core-image-minimal.bbappend`](meta-bb-custom/recipes-core/images/core-image-minimal.bbappend).
-After installing the rebuilt rootfs, check the server with `nc -vz 192.168.7.2 22`.
-To log in, provision a user and its SSH public key in the image, then run
-`ssh USER@192.168.7.2` with that username. The OpenSSH feature alone does
-not create a login account or authorize a key.
+### Login and SSH
 
-The host should also discover a 16 MiB FAT disk and a serial device (usually
-`/dev/ttyACM0`). The serial port is a data channel, not a login console.
+The [image recipe](meta-bb-custom/recipes-core/images/core-image-minimal.bbappend)
+enables OpenSSH and adds `debian` to the `sudo` group. The root account
+is locked by default. This build host stores the generated password in
+`~/.config/bb-yocto/debian-password`. Read it locally with
+`cat ~/.config/bb-yocto/debian-password`.
+
+The Yocto image uses its own password even though the eMMC Debian image
+also has a user named `debian`. To log in from this build host with the
+generated password, use the saved file directly.
+
+```sh
+sshpass -f "$HOME/.config/bb-yocto/debian-password" ssh debian@192.168.7.2
+```
+
+Only the password hash goes into the local, Git-ignored file
+`meta-bb-custom/conf/bb-debian-password.inc`. On a fresh checkout the account
+is locked until you supply a hash. To choose your own password, run these
+commands from `bb_personal_proj` before building. OpenSSL prompts for the
+password. This replaces the hash and leaves any saved password file unchanged.
+
+```sh
+(
+    umask 077
+    hash=$(openssl passwd -6) || exit 1
+    printf 'BB_DEBIAN_PASSWORD_HASH = "%s"\n' "$(printf '%s' "$hash" | sed 's/\$/\\$/g')" \
+        > meta-bb-custom/conf/bb-debian-password.inc
+)
+```
+
+After installing the rebuilt root filesystem, connect with
+`ssh debian@192.168.7.2` or use either serial console. Run `passwd` on the
+board to change the password for that installation.
+
+### Run commands as root
+
+After installing the rebuilt root filesystem, log in as `debian` and run
+the following on the board.
+
+```sh
+sudo -k
+sudo id -u
+```
+
+Enter the current `debian` password when prompted. The command should print
+`0`. The [sudo policy](meta-bb-custom/recipes-extended/sudo/sudo_%25.bbappend)
+allows members of the `sudo` group to run any command as root.
+
+### Power commands and BusyBox
+
+Eject the `BEAGLEUSB` disk on the host before shutting down or restarting
+the board. Then run **one** of the following commands on the board as
+`debian`. Both actions disconnect SSH and the USB console.
+
+| Action | SysVinit command | BusyBox equivalent |
+| --- | --- | --- |
+| Power off | `sudo poweroff` | `sudo busybox poweroff` |
+| Restart | `sudo reboot` | `sudo busybox reboot` |
+
+The [BusyBox configuration](meta-bb-custom/recipes-core/busybox/busybox/sysv-power.cfg)
+enables `halt`, `poweroff` and `reboot`. BusyBox calls `/sbin/telinit` to
+run the normal SysVinit shutdown scripts. Both `busybox halt` and
+`busybox poweroff` select runlevel 0. Reboot selects runlevel 6.
+Avoid `-f` because it bypasses those scripts.
+
+To list the available BusyBox commands and check the board without
+changing its power state, run the following commands.
+
+```sh
+busybox --list
+busybox uptime
+busybox df -h
+busybox free
+busybox ip addr
+```
+
+### USB login console
+
+After installing the rebuilt root filesystem, connect the mini-USB data
+cable. On the host, open the USB serial port and press Enter.
+
+```sh
+picocom --baud 115200 --flow n /dev/ttyACM0
+```
+
+The [SysVinit configuration](meta-bb-custom/recipes-core/sysvinit/sysvinit-inittab_%25.bbappend)
+starts a login prompt on the board's `ttyGS0` after the USB gadget loads.
+Log in as `debian`. This console is independent of J1 (`ttyS0`), which
+still carries U-Boot and kernel messages. If the host assigns a different
+port number, check `ls -l /dev/serial/by-id/`.
+
+### USB storage
+
+The host should also discover a 16 MiB FAT disk.
 The disk is backed by `/var/lib/bb-usb-gadget/disk.img` on the board and is
 independent of its root filesystem. Do not mount or modify that file on the
 board while it is exported to a host; eject it on the host and stop the gadget

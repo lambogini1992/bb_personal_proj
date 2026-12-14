@@ -1,0 +1,102 @@
+Subject: [PATCH] am335x: hold eMMC reset and require the shield overlay
+
+The radio uses eMMC data pins. Assert reset in SPL, apply the early
+overlay to the private control DTB, and require the microSD boot
+command to apply the Linux overlay before passing control to Linux.
+
+Upstream-Status: Inappropriate [board-specific shield configuration]
+
+---
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 9d28a48..c3e3004 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -1512,6 +1512,11 @@ DTC_FLAGS += -a 0x8
+ 
+ DTC_FLAGS_imx8mp-dhcom-pdk3-overlay-rev100 += -Wno-avoid_default_addr_size -Wno-reg_format
+ 
++# Keep the FIT configuration basename used by board_fit_config_name_match().
++$(obj)/bbshield/am335x-boneblack.dtb: $(obj)/am335x-boneblack.dtb $(obj)/bbshield-early.dtbo
++	@mkdir -p $(@D)
++	fdtoverlay -i $< -o $@ $(obj)/bbshield-early.dtbo
++
+ PHONY += dtbs
+ dtbs: $(addprefix $(obj)/, $(dtb-y))
+ 	@:
+diff --git a/board/ti/am335x/board.c b/board/ti/am335x/board.c
+index 34f987c..0d90e9b 100644
+--- a/board/ti/am335x/board.c
++++ b/board/ti/am335x/board.c
+@@ -532,6 +532,15 @@ const struct ctrl_ioregs ioregs = {
+ 
+ void sdram_init(void)
+ {
++	/* Clocks are now on. Hold eMMC in reset from SPL through Linux. */
++	if (board_is_bone_lt() && !board_is_bbg1() && !board_is_bben()) {
++		if (gpio_request(GPIO_TO_PIN(1, 20), "emmc-reset") ||
++		    gpio_direction_output(GPIO_TO_PIN(1, 20), 0)) {
++			puts("Shield: cannot assert eMMC reset\n");
++			hang();
++		}
++	}
++
+ 	if (board_is_evm_sk()) {
+ 		/*
+ 		 * EVM SK 1.2A and later use gpio0_7 to enable DDR3.
+diff --git a/board/ti/am335x/mux.c b/board/ti/am335x/mux.c
+index 0bad154..7b41e61 100644
+--- a/board/ti/am335x/mux.c
++++ b/board/ti/am335x/mux.c
+@@ -92,6 +92,11 @@ static struct module_pin_mux mmc0_pin_mux_sk_evm[] = {
+ 	{-1},
+ };
+ 
++static struct module_pin_mux shield_emmc_reset[] = {
++	{OFFSET(gpmc_a4), MODE(7) | PULLUDEN}, /* GPIO1_20, eMMC_RSTn */
++	{-1},
++};
++
+ static struct module_pin_mux mmc1_pin_mux[] = {
+ 	{OFFSET(gpmc_ad7), (MODE(1) | RXACTIVE | PULLUP_EN)},	/* MMC1_DAT7 */
+ 	{OFFSET(gpmc_ad6), (MODE(1) | RXACTIVE | PULLUP_EN)},	/* MMC1_DAT6 */
+@@ -414,13 +419,10 @@ void enable_board_pin_mux(void)
+ 		}
+ 		/* Beaglebone LT pinmux */
+ 		configure_module_pin_mux(mmc0_pin_mux);
+-#if defined(CONFIG_MTD_RAW_NAND) && defined(CONFIG_EMMC_BOOT)
+-		configure_module_pin_mux(nand_pin_mux);
+-#elif defined(CONFIG_NOR) && defined(CONFIG_EMMC_BOOT)
+-		configure_module_pin_mux(bone_norcape_pin_mux);
+-#else
+-		configure_module_pin_mux(mmc1_pin_mux);
+-#endif
++		if (board_is_bbg1() || board_is_bben())
++			configure_module_pin_mux(mmc1_pin_mux);
++		else
++			configure_module_pin_mux(shield_emmc_reset);
+ 		configure_module_pin_mux(i2c2_pin_mux);
+ 	} else if (board_is_pb()) {
+ 		configure_module_pin_mux(mii1_pin_mux);
+diff --git a/configs/am335x_evm_defconfig b/configs/am335x_evm_defconfig
+index f048e60..b33fa8d 100644
+--- a/configs/am335x_evm_defconfig
++++ b/configs/am335x_evm_defconfig
+@@ -16,7 +16,8 @@ CONFIG_TIMESTAMP=y
+ CONFIG_SPL_LOAD_FIT=y
+ CONFIG_DISTRO_DEFAULTS=y
+ CONFIG_OF_BOARD_SETUP=y
+-CONFIG_BOOTCOMMAND="run findfdt; run init_console; run finduuid; run distro_bootcmd"
++CONFIG_ENV_SOURCE_FILE="bbshield"
++CONFIG_BOOTCOMMAND="run bbshield; echo Shield boot failed - check microSD and bbshield.dtbo"
+ CONFIG_LOGLEVEL=3
+ CONFIG_SYS_CONSOLE_INFO_QUIET=y
+ CONFIG_ARCH_MISC_INIT=y
+@@ -54,7 +55,7 @@ CONFIG_MTDIDS_DEFAULT="nand0=nand.0"
+ CONFIG_MTDPARTS_DEFAULT="mtdparts=nand.0:128k(NAND.SPL),128k(NAND.SPL.backup1),128k(NAND.SPL.backup2),128k(NAND.SPL.backup3),256k(NAND.u-boot-spl-os),1m(NAND.u-boot),128k(NAND.u-boot-env),128k(NAND.u-boot-env.backup1),8m(NAND.kernel),-(NAND.file-system)"
+ # CONFIG_SPL_EFI_PARTITION is not set
+ CONFIG_OF_CONTROL=y
+-CONFIG_OF_LIST="am335x-evm am335x-bone am335x-sancloud-bbe am335x-sancloud-bbe-lite am335x-sancloud-bbe-extended-wifi am335x-boneblack am335x-evmsk am335x-bonegreen am335x-icev2 am335x-pocketbeagle"
++CONFIG_OF_LIST="am335x-evm am335x-bone am335x-sancloud-bbe am335x-sancloud-bbe-lite am335x-sancloud-bbe-extended-wifi bbshield/am335x-boneblack am335x-evmsk am335x-bonegreen am335x-icev2 am335x-pocketbeagle"
+ CONFIG_ENV_OVERWRITE=y
+ CONFIG_SYS_RELOC_GD_ENV_ADDR=y
+ CONFIG_ENV_VARS_UBOOT_RUNTIME_CONFIG=y

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Shield U-Boot loads the base DTB and overlay from FAT before booting Linux.
+# Omit the generic extlinux entry, which would start the base DTB alone.
+part /boot --source bootimg-partition --ondisk mmcblk0 --fstype=vfat --label boot --active --align 4 --fixed-size 32 --use-uuid
+part / --source rootfs --ondisk mmcblk0 --fstype=ext4 --label root --align 4 --use-uuid

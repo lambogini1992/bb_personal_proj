@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+/* U-Boot's private control tree. Leave the shared signals idle until
+ * Linux receives bbshield.dtbo. SPL already holds eMMC reset low.
+ */
+&mmc2 { status = "disabled"; };
+&lcdc { status = "disabled"; };
+&tda19988 { status = "disabled"; };
+&mcasp0 { status = "disabled"; };
+&clk_mcasp0 { status = "disabled"; };
+&clk_mcasp0_fixed { status = "disabled"; };
+&{/sound} { status = "disabled"; };
+&am33xx_pinmux { pinctrl-0 = <>; };

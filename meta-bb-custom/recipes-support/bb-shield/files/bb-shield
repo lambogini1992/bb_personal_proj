@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+### BEGIN INIT INFO
+# Provides:          bb-shield
+# Required-Start:    $local_fs
+# Should-Start:      bluetooth
+# Default-Start:     2 3 4 5
+# Default-Stop:
+# Short-Description: Show the shield probe results on the LCD and console
+### END INIT INFO
+
+check_devices() {
+    lcd=
+    bt=
+    for fb in /sys/class/graphics/fb[0-9]*; do
+        [ -r "$fb/name" ] || continue
+        case "$(cat "$fb/name")" in
+            ili9486*) lcd=${fb##*/} ;;
+        esac
+    done
+    for dev in /sys/class/bluetooth/hci[0-9]*; do
+        [ -d "$dev" ] || continue
+        case "$dev" in *:*) continue ;; esac
+        case "$(readlink -f "$dev")" in
+            */481aa000.serial/*) bt=${dev##*/} ;;
+        esac
+    done
+    [ -n "$lcd" ] && [ -n "$bt" ]
+}
+
+report() {
+    echo "Shield LCD (ILI9486)  ${lcd:-not detected}"
+    echo "Shield BT  (UART5)    ${bt:-not detected}"
+}
+
+case "$1" in
+    start)
+        # Registration is asynchronous. Missing peripherals must not hold up boot.
+        retries=3
+        while ! check_devices && [ "$retries" -gt 0 ]; do
+            sleep 1
+            retries=$((retries - 1))
+        done
+        report
+        if [ -n "$lcd" ] && [ -c /dev/tty1 ]; then
+            {
+                printf '\033[41m  RED  \033[42m GREEN \033[44m BLUE  \033[0m\n'
+                report
+            } > /dev/tty1
+        fi
+        ;;
+    status)
+        check_devices
+        result=$?
+        report
+        exit "$result"
+        ;;
+    stop) ;;
+    *) echo "Usage: $0 {start|status|stop}" >&2; exit 2 ;;
+esac
+exit 0
