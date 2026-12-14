@@ -1,0 +1,45 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          bb-usb-gadget
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: BeagleBone USB network and storage gadget
+### END INIT INFO
+
+disk=/var/lib/bb-usb-gadget/disk.img
+
+case "$1" in
+    start)
+        if [ ! -f "$disk" ]; then
+            echo "USB gadget backing file missing: $disk" >&2
+            exit 1
+        fi
+        modprobe usb_f_ecm || exit 1
+        modprobe usb_f_acm || exit 1
+        modprobe g_multi "file=$disk" || exit 1
+        # A gadget driver can register before the USB controller binds.
+        attempts=0
+        while [ ! -d /sys/class/net/usb0 ]; do
+            if [ "$attempts" -ge 5 ]; then
+                echo "bb-usb-gadget: usb0 missing. Check /sys/class/udc and dmesg for MUSB or g_multi errors." >&2
+                exit 1
+            fi
+            sleep 1
+            attempts=$((attempts + 1))
+        done
+        ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up || exit 1
+        ;;
+    stop)
+        ifconfig usb0 down 2>/dev/null || :
+        modprobe -r g_multi
+        ;;
+    restart)
+        "$0" stop && "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}" >&2
+        exit 1
+        ;;
+esac

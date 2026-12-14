@@ -7,6 +7,11 @@ distro: poky
 target: core-image-minimal
 
 repos:
+  meta-bb-custom:
+    path: bb_personal_proj/meta-bb-custom
+    layers:
+      .:
+
   poky:
     url: https://git.yoctoproject.org/git/poky
     branch: scarthgap
