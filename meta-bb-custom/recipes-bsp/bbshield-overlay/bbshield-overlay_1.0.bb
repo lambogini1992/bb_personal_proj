@@ -1,4 +1,4 @@
-SUMMARY = "SPI display and CYW43012 overlay for the BeagleBone Black"
+SUMMARY = "SPI display, resistive touch and CYW43012 overlay for the BeagleBone Black"
 LICENSE = "GPL-2.0-only"
 SRC_URI = "file://bbshield.dtso file://make-bbshield-lcd-boot.sh"
 

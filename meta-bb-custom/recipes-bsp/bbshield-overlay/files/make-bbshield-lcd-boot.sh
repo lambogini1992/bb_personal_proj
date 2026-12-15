@@ -17,31 +17,38 @@ overlay=${3:-$deploy/devicetree/bbshield.dtbo}
 fdtoverlay -i "$deploy/am335x-boneblack.dtb" -o "$dt" "$overlay"
 node() { fdtget "$dt" /__symbols__ "$1"; }
 
-# The eMMC bootloader does not assert reset. Leave the shared pins untouched.
+# Keep the first pin group and drop only the expected second group.
+keep_pins() {
+    local owner keep drop
+    owner=$(node "$1")
+    keep=$(fdtget -tx "$dt" "$(node "$2")" phandle)
+    drop=$(fdtget -tx "$dt" "$(node "$3")" phandle)
+    [[ $(fdtget -tx "$dt" "$owner" pinctrl-0) == "$keep $drop" ]] ||
+        { echo "Unexpected $1 pin groups. Rebuild the shield overlay." >&2; exit 1; }
+    fdtput -tx "$dt" "$owner" pinctrl-0 "$keep"
+}
+
+# Leave UART5 available as ttyS5 with RTS/CTS. The eMMC bootloader does
+# not assert reset, so remove the radio and its shared GPIOs together.
 uart=$(node uart5)
-fdtput -t s "$dt" "$uart" status disabled
+keep_pins uart5 shield_uart5_pins shield_bt_pins
+keep_pins am33xx_pinmux shield_idle shield_emmc_reset_pins
 fdtput -r "$dt" "$uart/bluetooth" "$(node gpio1)/emmc-reset-hog"
-fdtput -d "$dt" "$uart" pinctrl-0 pinctrl-names uart-has-rtscts
-for label in shield_bt_pins shield_vddio shield_vbat; do
+for label in shield_emmc_reset_pins shield_bt_pins shield_vddio shield_vbat; do
     fdtput -r "$dt" "$(node "$label")"
     fdtput -d "$dt" /__symbols__ "$label"
 done
-# The first three cells of the idle group configure GPMC_A4 / GPIO1_20.
-# Retain only the four known idle pads for the touch connector.
-idle=$(node shield_idle)
-read -r -a pins <<<"$(fdtget -tx "$dt" "$idle" pinctrl-single,pins)"
-[[ ${#pins[@]} == 15 && ${pins[0]} == 50 && ${pins[3]} == 1b4 &&
-   ${pins[6]} == 1a8 && ${pins[9]} == 164 && ${pins[12]} == 1a0 ]] ||
-    { echo "Unexpected idle pin layout. Review the overlay." >&2; exit 1; }
-fdtput -tx "$dt" "$idle" pinctrl-single,pins "${pins[@]:3}"
 fdtput -t s "$dt" / model "TI AM335x BeagleBone Black with SPI LCD (SD, Bluetooth disabled)"
-for label in uart5 mmc2 lcdc tda19988 mcasp0; do
+for label in mmc2 lcdc tda19988 mcasp0; do
     [[ $(fdtget "$dt" "$(node "$label")" status) == disabled ]]
 done
-for label in mmc1 spi1; do
+for label in mmc1 spi1 uart5; do
     [[ $(fdtget "$dt" "$(node "$label")" status) == okay ]]
 done
+[[ $(fdtget "$dt" /aliases serial5) == "$uart" ]]
+fdtget "$dt" "$uart" uart-has-rtscts >/dev/null
 [[ $(fdtget "$dt" "$(node spi1)/display@0" compatible) == *ili9486* ]]
+[[ $(fdtget "$dt" "$(node spi1)/touchscreen@1" compatible) == ti,ads7846 ]]
 
 cat > "$tmp/boot.cmd" <<'CMD'
 echo BBShield LCD-only - booting Yocto from microSD

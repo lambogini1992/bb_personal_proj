@@ -6,8 +6,68 @@
 # Should-Start:      bluetooth
 # Default-Start:     2 3 4 5
 # Default-Stop:
-# Short-Description: Show the shield probe results on the LCD and console
+# Short-Description: Attach the standalone UART5 radio and report shield devices
 ### END INIT INFO
+
+port=/dev/ttyS5
+pidfile=/run/bb-shield-bt.pid
+uart=/sys/bus/platform/devices/481aa000.serial/of_node
+
+standalone_uart() {
+    # Only the SD LCD tree exposes the radio as a bare tty. Never race serdev.
+    [ "$(tr -d '\000' </proc/device-tree/model)" = \
+        "TI AM335x BeagleBone Black with SPI LCD (SD, Bluetooth disabled)" ] &&
+        [ -c "$port" ] && [ -r "$uart/status" ] &&
+        [ "$(tr -d '\000' <"$uart/status")" = okay ] &&
+        [ ! -e "$uart/bluetooth" ]
+}
+
+owns_port() {
+    [ -s "$pidfile" ] || return 1
+    pid=$(cat "$pidfile")
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$(readlink "/proc/$pid/exe")" = /usr/bin/btattach ] &&
+        [ "$(tr '\000' ' ' <"/proc/$pid/cmdline")" = "btattach -B $port -P bcm -S 115200 " ]
+}
+
+stop_radio() {
+    if owns_port; then
+        kill "$pid" || return 1
+        # Let the line discipline detach before a subsequent start.
+        sleep 1
+        owns_port && return 1
+    fi
+    rm -f "$pidfile"
+}
+
+start_radio() {
+    standalone_uart || return 0
+    owns_port && return 0
+    if fuser "$port" >/dev/null 2>&1; then
+        echo "Leaving busy $port alone"
+        return 0
+    fi
+    # BCM loads the CYW43012 patch. Plain H4 times out on Write SSP Mode.
+    nohup btattach -B "$port" -P bcm -S 115200 9>&- </dev/null >/run/bb-shield-bt.log 2>&1 &
+    echo "$!" >"$pidfile"
+    # sysfs can show hci0 before the firmware transfer is complete.
+    remaining=20
+    while [ "$remaining" -gt 0 ]; do
+        sleep 1
+        owns_port || break
+        check_devices
+        if [ -n "$bt" ] && btmgmt info | grep -q "^$bt:"; then
+            btmgmt -i "$bt" power on
+            if btmgmt -i "$bt" info | grep -q 'current settings:.* powered'; then
+                return 0
+            fi
+            break
+        fi
+        remaining=$((remaining - 1))
+    done
+    echo "UART5 Bluetooth initialization failed. Check dmesg and /run/bb-shield-bt.log"
+    stop_radio
+}
 
 check_devices() {
     lcd=
@@ -35,7 +95,10 @@ report() {
 
 case "$1" in
     start)
-        # Registration is asynchronous. Missing peripherals must not hold up boot.
+        exec 9>/run/bb-shield.lock
+        flock -n 9 || exit 1
+        start_radio
+        # Allow asynchronous registration on the full shield path.
         retries=3
         while ! check_devices && [ "$retries" -gt 0 ]; do
             sleep 1
@@ -55,7 +118,11 @@ case "$1" in
         report
         exit "$result"
         ;;
-    stop) ;;
+    stop)
+        exec 9>/run/bb-shield.lock
+        flock -n 9 || exit 1
+        stop_radio || exit 1
+        ;;
     *) echo "Usage: $0 {start|status|stop}" >&2; exit 2 ;;
 esac
 exit 0

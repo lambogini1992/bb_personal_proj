@@ -54,18 +54,26 @@
 
 /* P9.41 is wired to TOUCH_IRQ. Do not drive the default CLKOUT2 there. */
 &am33xx_pinmux {
-	pinctrl-0 = <&shield_idle>;
+	pinctrl-0 = <&shield_idle &shield_emmc_reset_pins>;
 
-	shield_idle: shield-idle-pins {
+	shield_emmc_reset_pins: shield-emmc-reset-pins {
 		pinctrl-single,pins = <
 			AM33XX_PADCONF(AM335X_PIN_GPMC_A4, PIN_OUTPUT_PULLDOWN, MUX_MODE7)
-			/* Both pads on P9.41 and P9.42 must be non-driving.
-			 * Keep the unused active-low touch CS pulled high.
-			 */
-			AM33XX_PADCONF(AM335X_PIN_XDMA_EVENT_INTR1, PIN_INPUT_PULLUP, MUX_MODE7)
+		>;
+	};
+
+	/* Each header pin has a second pad. Keep both companions as inputs. */
+	shield_idle: shield-idle-pins {
+		pinctrl-single,pins = <
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR1, PIN_INPUT, MUX_MODE7)
-			AM33XX_PADCONF(AM335X_PIN_ECAP0_IN_PWM0_OUT, PIN_INPUT_PULLUP, MUX_MODE7)
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_ACLKR, PIN_INPUT, MUX_MODE7)
+		>;
+	};
+
+	shield_touch_pins: shield-touch-pins {
+		pinctrl-single,pins = <
+			/* P9.41 GPIO0_20, active-low TOUCH_IRQ on J1.11 */
+			AM33XX_PADCONF(AM335X_PIN_XDMA_EVENT_INTR1, PIN_INPUT_PULLUP, MUX_MODE7)
 		>;
 	};
 
@@ -76,19 +84,27 @@
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSX, PIN_INPUT, MUX_MODE3)
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR0, PIN_INPUT, MUX_MODE3)
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKR, PIN_INPUT_PULLUP, MUX_MODE3)
+			/* P9.42 SPI1_CS1, TOUCH_CS on J1.26 */
+			AM33XX_PADCONF(AM335X_PIN_ECAP0_IN_PWM0_OUT, PIN_INPUT_PULLUP, MUX_MODE2)
 			/* P9.27 D/C and P9.25 RESET */
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSR, PIN_OUTPUT_PULLUP, MUX_MODE7)
 			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKX, PIN_OUTPUT_PULLUP, MUX_MODE7)
 		>;
 	};
 
-	shield_bt_pins: shield-bt-pins {
+	shield_uart5_pins: shield-uart5-pins {
 		pinctrl-single,pins = <
 			/* P8.37 TX, P8.38 RX, P8.31 CTS, P8.32 RTS */
 			AM33XX_PADCONF(AM335X_PIN_LCD_DATA8, PIN_OUTPUT_PULLUP, MUX_MODE4)
 			AM33XX_PADCONF(AM335X_PIN_LCD_DATA9, PIN_INPUT_PULLUP, MUX_MODE4)
 			AM33XX_PADCONF(AM335X_PIN_LCD_DATA14, PIN_INPUT_PULLUP, MUX_MODE6)
 			AM33XX_PADCONF(AM335X_PIN_LCD_DATA15, PIN_OUTPUT_PULLUP, MUX_MODE6)
+		>;
+	};
+
+	/* Only the full Bluetooth boot path may claim the eMMC data pins. */
+	shield_bt_pins: shield-bt-pins {
+		pinctrl-single,pins = <
 			/* P8.03 HOST_WAKE, P8.04 REG_ON, P8.05 DEV_WAKE */
 			AM33XX_PADCONF(AM335X_PIN_GPMC_AD6, PIN_INPUT_PULLUP, MUX_MODE7)
 			AM33XX_PADCONF(AM335X_PIN_GPMC_AD7, PIN_OUTPUT_PULLDOWN, MUX_MODE7)
@@ -113,11 +129,25 @@
 		reset-gpios = <&gpio3 21 GPIO_ACTIVE_HIGH>;
 		rotation = <0>;
 	};
+
+	touchscreen@1 {
+		compatible = "ti,ads7846";
+		reg = <1>;
+		spi-max-frequency = <1000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&shield_touch_pins>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <20 IRQ_TYPE_EDGE_FALLING>;
+		pendown-gpio = <&gpio0 20 GPIO_ACTIVE_LOW>;
+		vcc-supply = <&vmmcsd_fixed>;
+		ti,x-plate-ohms = /bits/ 16 <60>;
+		touchscreen-max-pressure = <255>;
+	};
 };
 
 &uart5 {
 	pinctrl-names = "default";
-	pinctrl-0 = <&shield_bt_pins>;
+	pinctrl-0 = <&shield_uart5_pins &shield_bt_pins>;
 	uart-has-rtscts;
 	status = "okay";
 
