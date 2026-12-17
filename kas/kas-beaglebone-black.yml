@@ -21,3 +21,23 @@ repos:
       meta:
       meta-poky:
       meta-yocto-bsp:
+
+  meta-app:
+    path: bb_personal_proj/meta-app
+    layers:
+      .:
+
+local_conf_header:
+  beaglebone: |
+    # Enable the shield kernel, bootloader, overlay and bb-shield service.
+    MACHINEOVERRIDES:append = ":bbshield"
+    IMAGE_INSTALL:append:pn-core-image-minimal = " bb-nav"
+    PACKAGECONFIG:remove:pn-bluez5 = "obex-profiles"
+    NOINST_TOOLS_READLINE:pn-bluez5 = "tools/btmgmt"
+
+    WKS_FILE = "bbshield.wks"
+    IMAGE_BOOT_FILES = "MLO u-boot.img zImage am335x-boneblack.dtb \
+        devicetree/bbshield.dtbo;bbshield.dtbo \
+        bbshield-boot/bbshield-lcd.dtb;bbshield-lcd.dtb \
+        bbshield-boot/boot.scr;boot.scr"
+    do_image_wic[depends] += "bbshield-overlay:do_deploy"

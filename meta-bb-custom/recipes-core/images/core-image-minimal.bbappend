@@ -4,7 +4,7 @@ IMAGE_FEATURES:append:beaglebone-yocto = " ssh-server-openssh"
 
 inherit extrausers
 
-# Development login for both BBB images. Set to "" to use the private hash.
+# Development login for the BBB image. Set to "" to use the private hash.
 BB_DEBIAN_PASSWORD ?= "tmppwd"
 include conf/bb-debian-password.inc
 BB_DEBIAN_PASSWORD_HASH ?= "!"

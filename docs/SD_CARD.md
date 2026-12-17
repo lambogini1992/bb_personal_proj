@@ -17,13 +17,14 @@ extracts the root filesystem archive onto a newly formatted ext4 partition.
 
 ## Choose the artifacts
 
+Use the [project build](PROJECT_SETUP.md#build-an-image) for all three installation methods.
+
 ```bash
-cd /home/pta/Documents/bb_build/yocto_build_kas
+cd "${BB_WORKSPACE:-$HOME/yocto_build_kas}"
 deploy=build/tmp/deploy/images/beaglebone-yocto
 ```
 
-For the shield build, select `deploy=build/tmp-shield/deploy/images/beaglebone-yocto`
-instead. Use the same build for the bootloader, kernel, DTB and root filesystem.
+Use the same build for the bootloader, kernel, DTB and root filesystem.
 
 | Deploy file | Role |
 | --- | --- |
@@ -37,8 +38,7 @@ instead. Use the same build for the bootloader, kernel, DTB and root filesystem.
 | `core-image-minimal-beaglebone-yocto.rootfs.wic` | Whole-disk image containing the boot and root partitions |
 | `core-image-minimal-beaglebone-yocto.rootfs.wic.bmap` | Block map for that specific WIC |
 
-The overlay and LCD-only pair are shield-specific. The standard script
-creates `extlinux/extlinux.conf` with the root partition's PARTUUID.
+See [shield boot paths](SHIELD.md#choose-the-boot-path) for how U-Boot selects the device tree.
 
 ## Identify the card before writing
 
@@ -79,15 +79,14 @@ It can [share the PC's internet connection](USB_OTG.md#share-the-pcs-internet-wi
 over USB. Network access alone does not restore old package mirrors.
 
 The [preparation script](prepare-sdcard.sh) is in the project's `docs/`
-directory. On a current shield build, check that both extra boot files
+directory. Check that both extra boot files
 exist before running it.
 
 ```bash
 ls -lh "$deploy"/bbshield-boot/{boot.scr,bbshield-lcd.dtb}
 ```
 
-Skip that check for the standard profile. Rebuild older shield images
-that predate touchscreen support. The current
+Rebuild older shield images that predate touchscreen support. The current
 [helper](../make-bbshield-lcd-boot.sh) expects the touch node and a
 separate eMMC reset pin group. If only the LCD-only pair is missing
 from a current build, regenerate it from the matching overlay and base
@@ -129,9 +128,7 @@ sync
 
 ## Verify the boot source
 
-For a standard board with no shield, try normal power-up. If eMMC
-takes precedence, shut down, disconnect all power, hold S2 and restore
-power to select SD boot. For the tested shield profile, **leave S2
+For the tested LCD boot path, **leave S2
 released and the shield disconnected**. Read the
 [hardware checks](SHIELD.md#before-attaching-the-shield) first.
 

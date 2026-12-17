@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Run outside the SysV boot sequence. Keep this PID when the HUD takes over.
+trap '' HUP
+fb=/sys/class/graphics/fb0
+hci=/sys/class/bluetooth/hci0
+adapter=/org/bluez/hci0
+last=
+retried=no
+transport=$(cat /etc/bb-nav/transport) || exit 1
+case "$transport" in
+    spp|ble) ;;
+    *) echo "Expected spp or ble in /etc/bb-nav/transport"; exit 1 ;;
+esac
+
+waiting() {
+    if [ "$last" != "$1" ]; then
+        echo "Waiting for $1"
+        last=$1
+    fi
+    sleep 2
+}
+
+display_ready() {
+    [ -c /dev/fb0 ] && [ -c /dev/tty2 ] &&
+        [ -r "$fb/name" ] && grep -q '^ili9486' "$fb/name" &&
+        [ "$(cat "$fb/virtual_size")" = 480,320 ] &&
+        [ "$(cat "$fb/bits_per_pixel")" = 32 ]
+}
+
+bluez() {
+    dbus-send --system --print-reply --reply-timeout=1500 \
+        --dest=org.bluez "$adapter" "$@" 2>/dev/null
+}
+
+while :; do
+    # The LCD boot path may need one more attach after a firmware timeout.
+    # bb-shield checks the device tree and UART ownership before attaching.
+    if [ "$retried" = no ] && [ ! -d "$hci" ] && [ -c /dev/ttyS5 ]; then
+        retried=yes
+        echo "Retrying shield startup"
+        /etc/init.d/bb-shield start
+    fi
+    if ! display_ready; then
+        waiting "ILI9486 on fb0 (480x320, 32 bpp) and tty2"
+        continue
+    fi
+    case "$(readlink -f "$hci")" in
+        */481aa000.serial/*) ;;
+        *) waiting "UART5 Bluetooth controller hci0"; continue ;;
+    esac
+    # The kernel publishes hci0 before firmware loading and BlueZ registration finish.
+    if ! bluez org.freedesktop.DBus.Properties.Get string:org.bluez.Adapter1 \
+            string:Powered | grep -q 'boolean true'; then
+        waiting "BlueZ to report hci0 powered"
+        continue
+    fi
+    if [ "$transport" = spp ]; then
+        # ProfileManager1 has no properties. BlueZ 5.72 rejects GetAll here.
+        if ! dbus-send --system --print-reply --reply-timeout=1500 \
+            --dest=org.bluez /org/bluez org.freedesktop.DBus.Introspectable.Introspect \
+            2>/dev/null | grep -q 'org.bluez.ProfileManager1'; then
+            waiting "BlueZ SPP profile manager"
+            continue
+        fi
+    elif ! bluez org.freedesktop.DBus.Properties.GetAll string:org.bluez.GattManager1 >/dev/null; then
+        waiting "BlueZ GATT manager on hci0"
+        continue
+    fi
+    echo "Display, UART5 and BlueZ ready. Starting bb-nav --$transport"
+    exec /usr/bin/bb-nav "--$transport"
+done

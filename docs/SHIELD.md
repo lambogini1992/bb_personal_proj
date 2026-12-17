@@ -81,23 +81,23 @@ If hardware reset is disabled, keep the shield off and use the
 
 ## Build and install
 
-Run these commands in Bash. Use the Kas installation described in
-[project setup](PROJECT_SETUP.md#prepare-the-host) or activate the existing Kas
-virtual environment with `source /home/pta/venvs/kas/bin/activate`.
+The image includes the shield and [navigation HUD](NAVIGATION.md#build-and-install).
+Use the Kas installation described in
+[project setup](PROJECT_SETUP.md#prepare-the-host).
 
 ```bash
-cd /home/pta/Documents/bb_build/yocto_build_kas
-cfg=bb_personal_proj/kas/kas-beaglebone-black-shield.yml
+cd "${BB_WORKSPACE:-$HOME/yocto_build_kas}"
+cfg=bb_personal_proj/kas/kas-beaglebone-black.yml
 kas build "$cfg"
-deploy=build/tmp-shield/deploy/images/beaglebone-yocto
+deploy=build/tmp/deploy/images/beaglebone-yocto
 ls -lh "$deploy"/{MLO,u-boot.img,zImage,am335x-boneblack.dtb}
 ls -lh "$deploy"/devicetree/bbshield.dtbo "$deploy"/bbshield-boot/{boot.scr,bbshield-lcd.dtb}
 ls -lh "$deploy"/core-image-minimal-beaglebone-yocto.rootfs.{tar.bz2,wic}
 ```
 
-Keep the files from one build together. The shield profile compiles
-the base tree with symbols (`dtc -@`). Mixing in the standard DTB from
-`build/tmp` can cause `FDT_ERR_NOTFOUND`.
+Keep the files from one build together. The overlay requires a base
+device tree compiled with symbols (`dtc -@`). A mismatched DTB can cause
+`FDT_ERR_NOTFOUND`.
 
 ### Check the image without writing a card
 
@@ -134,7 +134,7 @@ import json, sys
 table = json.load(sys.stdin)["partitiontable"]
 print(table["partitions"][0]["start"] * table["sectorsize"])
 ')
-build/tmp-shield/sysroots-components/x86_64/mtools-native/usr/bin/mdir -i "$image@@$offset" ::/
+build/tmp/sysroots-components/x86_64/mtools-native/usr/bin/mdir -i "$image@@$offset" ::/
 ```
 
 Expect `MLO`, `u-boot.img`, `zImage`, `am335x-boneblack.dtb`,
@@ -160,7 +160,6 @@ sudo bash bb_personal_proj/docs/prepare-sdcard.sh /dev/sdX "$deploy"
 The script uses the two files in `bbshield-boot/` automatically.
 If these files are missing, follow the
 [helper instructions](SD_CARD.md#two-partitions) before running the script.
-Standard builds keep their extlinux configuration.
 
 ## LCD-only boot test
 
@@ -219,10 +218,11 @@ speed check reads the port settings without sending data.
 ### Bluetooth on standalone UART5
 
 The [bb-shield service](../meta-bb-custom/recipes-support/bb-shield/files/bb-shield)
-starts automatically at `S99bb-shield`. On the LCD boot path it attaches
-the radio with `btattach -B /dev/ttyS5 -P bcm -S 115200`. It waits up to
-20 polling intervals of one second for BlueZ management to list the
-UART5 controller, then powers it on. Allow roughly 10–15 seconds for
+starts at `S98bb-shield` before `S99bb-nav`. On the LCD boot path it attaches
+the radio with `btattach -B /dev/ttyS5 -P bcm -S 115200`. It polls for
+the UART5 controller for approximately 20 seconds, then powers it on.
+Each management query has a two-second timeout and the power command
+has a three-second timeout. Allow roughly 10–15 seconds for
 the firmware transfer. The full shield tree uses the kernel driver.
 
 ```sh
@@ -237,6 +237,14 @@ Use `sudo /etc/init.d/bb-shield stop` to release the port and
 an existing attachment alone. If you powered the controller off manually,
 use `sudo bluetoothctl power on`. The service skips busy ports. Check
 `sudo fuser /dev/ttyS5`, `/run/bb-shield-bt.log` and `sudo dmesg` on failure.
+
+If `/run/bb-nav.log` stops at `Retrying shield startup`, run
+`sudo btmgmt --timeout 2 info`. An empty index list alongside
+`BCM: Reset failed (-110)` means the kernel has no usable controller
+yet. A temporary `hci0` entry can appear in sysfs during startup.
+Earlier scripts could wait indefinitely inside `btmgmt info` in this
+state. The bounded checks let the failed attach finish and return
+an error. Advertising still requires a working controller.
 
 #### Why the original image reported `not detected`
 
@@ -309,10 +317,10 @@ the reset and pin behavior during startup.
 ## Change just the overlay
 
 Edit [bbshield.dtso](../meta-bb-custom/recipes-bsp/bbshield-overlay/files/bbshield.dtso).
-From the same workspace, rebuild it with the shield configuration.
+From the same workspace, rebuild the overlay.
 
 ```sh
-kas shell bb_personal_proj/kas/kas-beaglebone-black-shield.yml -c 'bitbake -c deploy bbshield-overlay'
+kas shell bb_personal_proj/kas/kas-beaglebone-black.yml -c 'bitbake -c deploy bbshield-overlay'
 ```
 
 The recipe checks the overlay against the deployed base DTB and

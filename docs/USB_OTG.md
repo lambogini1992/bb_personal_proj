@@ -15,7 +15,7 @@ to `host`. The full-size USB-A port stays available for host peripherals.
 
 ## Enable the gadget in Yocto
 
-Both [Kas profiles](PROJECT_SETUP.md#build-an-image) already include the
+The [Kas build](PROJECT_SETUP.md#build-an-image) includes the
 feature for `core-image-minimal`. These are the steps implemented in
 `meta-bb-custom`.
 

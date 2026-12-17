@@ -1,0 +1,69 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+### BEGIN INIT INFO
+# Provides: bb-nav
+# Required-Start: $local_fs dbus bluetooth bb-shield
+# Required-Stop: $local_fs dbus bluetooth
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+# Short-Description: Waze Mod Classic SPP or BLE HUD
+### END INIT INFO
+program=/usr/bin/bb-nav
+launcher=/usr/libexec/bb-nav-wait
+pidfile=/run/bb-nav.pid
+log=/run/bb-nav.log
+
+# Only signal our own launcher or HUD, even if a stale PID has been reused.
+active() {
+    [ -s "$pidfile" ] || return 1
+    read -r pid <"$pidfile" || return 1
+    case "$pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    # Check the launcher first so exec during this check still finds the HUD.
+    if [ -r "/proc/$pid/cmdline" ] &&
+         [ "$(tr '\000' ' ' <"/proc/$pid/cmdline")" = "/bin/sh $launcher " ]; then
+        state=waiting
+    elif [ "$(readlink "/proc/$pid/exe")" = "$program" ]; then
+        state=running
+    else
+        return 1
+    fi
+}
+
+start() {
+    active && return 0
+    [ -x "$program" ] && [ -x "$launcher" ] || return 1
+    # Never hold up S99bb-usb-gadget or the login consoles.
+    /bin/sh "$launcher" 9>&- </dev/null >"$log" 2>&1 &
+    echo "$!" >"$pidfile"
+}
+
+stop() {
+    if active; then
+        kill "$pid" || return 1
+        # Allow the HUD to restore the framebuffer console before restarting.
+        remaining=15
+        while active; do
+            [ "$remaining" -gt 0 ] || return 1
+            sleep 1
+            remaining=$((remaining - 1))
+        done
+    fi
+    rm -f "$pidfile"
+}
+
+exec 9>/run/bb-nav.lock
+flock 9 || exit 1
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    status)
+        if ! active; then echo "bb-nav stopped"; exit 3; fi
+        if [ "$state" = waiting ]; then
+            echo "bb-nav waiting (see $log)"
+            exit 1
+        fi
+        echo "bb-nav running (PID $pid)"
+        ;;
+    restart) stop && start ;;
+    *) echo "Usage: $0 {start|stop|status|restart}" >&2; exit 2 ;;
+esac

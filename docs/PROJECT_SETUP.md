@@ -1,33 +1,39 @@
-# Build BeagleBone Black images with Kas
+# Build the BeagleBone Black image with Kas
 
 [Project guides](README.md) · [Prepare a microSD card](SD_CARD.md)
 
-This project builds `core-image-minimal` for BeagleBone Black using the Yocto
-Project reference BSP in Poky. The Kas configuration selects Yocto 5.0
-Scarthgap, `MACHINE = "beaglebone-yocto"`, and the `poky` distribution. It
-pins Poky to a commit and uses its `meta`, `meta-poky`, and `meta-yocto-bsp`
-layers. The reference BSP selects `linux-yocto` and U-Boot.
+The [Kas configuration](../kas/kas-beaglebone-black.yml) builds
+`core-image-minimal` for `beaglebone-yocto`. The image includes
+the [Bluetooth HUD](NAVIGATION.md) and [shield](SHIELD.md).
 
-The project started with a TI BSP proposal. The current configuration
-uses the upstream Poky reference BSP without `meta-ti`. Both profiles
-use `MACHINE = "beaglebone-yocto"` and build `core-image-minimal`.
-The pinned revision is in the [base Kas file](../kas/kas-beaglebone-black.yml).
+Kas pins Poky to a revision of Yocto 5.0 Scarthgap.
+The `meta`, `meta-poky` and `meta-yocto-bsp` layers supply the `poky`
+distribution, `linux-yocto` kernel and U-Boot without `meta-ti`.
 
 ## Workspace
 
-Run the host commands from `/home/pta/Documents/bb_build/yocto_build_kas`.
-On another host, place the project checkout in a directory named
-`bb_personal_proj` and start Kas from its parent. The relative layer
-and repository paths in the YAML files depend on this layout.
+Place the checkout in a directory named `bb_personal_proj`. Run Kas
+from its parent so the relative layer paths resolve. The examples below
+use `$HOME/yocto_build_kas`. For another location, run the following
+from the checkout root once per terminal.
+
+```sh
+export BB_WORKSPACE="$(cd .. && pwd)"
+```
+
+The [public source archive](PUBLICATION.md) omits the radio firmware.
+Follow the [firmware and password steps](PUBLICATION.md#before-building-from-the-snapshot)
+before building.
 
 | Path from the workspace | Purpose |
 | --- | --- |
-| `bb_personal_proj/kas/` | Base and shield build configurations |
+| `bb_personal_proj/kas/` | Single configuration for the board, shield and HUD |
 | `bb_personal_proj/meta-bb-custom/` | Local recipes, fragments, overlays and startup scripts |
-| `bb_personal_proj/docs/` | Guides, schematics and `prepare-sdcard.sh` |
+| `bb_personal_proj/meta-app/` | LVGL HUD and navigation startup settings |
+| `bb_personal_proj/docs/` | Guides, reference data and `prepare-sdcard.sh` |
 | `layers/poky/` | Kas-managed sources including `meta`, `meta-poky` and `meta-yocto-bsp` |
 | `build/downloads/` and `build/sstate-cache/` | Cached sources and reusable task output |
-| `build/tmp/` and `build/tmp-shield/` | Separate work and deploy trees |
+| `build/tmp/` | Work files and deployed image |
 
 ## Prepare the host
 
@@ -53,13 +59,8 @@ pipx install kas
 
 Open a new shell if `kas` is not yet on `PATH`.
 
-On the original workstation, activate the existing environment in
-each new terminal. Kas 5.5 was used to verify these builds.
-
-```bash
-source /home/pta/venvs/kas/bin/activate
-kas --version
-```
+Check `kas --version`. The reference build used Kas 5.5. If you installed
+Kas in a virtual environment, activate it in each new terminal.
 
 For the two-partition SD script and manual device tree checks, install
 the additional host tools.
@@ -70,43 +71,36 @@ sudo apt install dosfstools e2fsprogs fdisk parted udev bzip2 device-tree-compil
 
 ## Build an image
 
-Both profiles use the `debian` development login. Review the
-[default password and how to change it](USER_ACCOUNTS.md#configure-a-password-for-new-images)
+The image uses the `debian` development login. Review the
+[account configuration](USER_ACCOUNTS.md#configure-a-password-for-new-images)
 before building. The root password is locked by default.
 
-Choose one profile. The first block selects the standard board.
+Run one build for the board, shield and navigation HUD.
 
 ```bash
-cd /home/pta/Documents/bb_build/yocto_build_kas
+cd "${BB_WORKSPACE:-$HOME/yocto_build_kas}"
 cfg=bb_personal_proj/kas/kas-beaglebone-black.yml
-deploy=build/tmp/deploy/images/beaglebone-yocto
-```
-
-For the [shield profile](../kas/kas-beaglebone-black-shield.yml), use this block instead.
-It adds the `bbshield` machine override, the overlay recipe, BlueZ and
-the LCD-only boot files. Read the [hardware checks](SHIELD.md#before-attaching-the-shield)
-before connecting the board.
-
-```bash
-cd /home/pta/Documents/bb_build/yocto_build_kas
-cfg=bb_personal_proj/kas/kas-beaglebone-black-shield.yml
-deploy=build/tmp-shield/deploy/images/beaglebone-yocto
-```
-
-Build and inspect the selected profile from that same shell.
-
-```bash
 kas build "$cfg"
-ls -lh "$deploy"/{MLO,u-boot.img,zImage,am335x-boneblack.dtb}
-ls -lh "$deploy"/core-image-minimal-beaglebone-yocto.rootfs.{tar.bz2,wic,wic.bmap,manifest}
-kas shell "$cfg" -c 'bitbake-layers show-layers'
 ```
 
-Kas checks out the pinned Poky revision and writes the build configuration.
-The first build downloads the sources and compiles the toolchain. Keep
-project changes in [meta-bb-custom](../meta-bb-custom/) and the Kas files.
-Kas can regenerate `build/conf/local.conf` when switching profiles.
-Keep the same `cfg` and `deploy` pair throughout a build and installation.
+Kas checks out Poky and generates `build/conf/local.conf`. Keep changes
+in the Kas file and local layers. The first build downloads the sources
+and compiles the toolchain.
+
+Check the boot files, image and installed packages in the same terminal.
+
+```bash
+deploy=build/tmp/deploy/images/beaglebone-yocto
+ls -lh "$deploy"/{MLO,u-boot.img,zImage,am335x-boneblack.dtb}
+ls -lh "$deploy"/devicetree/bbshield.dtbo "$deploy"/bbshield-boot/{boot.scr,bbshield-lcd.dtb}
+ls -lh "$deploy"/core-image-minimal-beaglebone-yocto.rootfs.{tar.bz2,wic,wic.bmap,manifest}
+grep -E '^bb-(nav|shield|usb-gadget) ' "$deploy"/core-image-minimal-beaglebone-yocto.rootfs.manifest
+```
+
+The manifest should list `bb-nav`, `bb-shield` and `bb-usb-gadget`.
+Use this directory for [SD card preparation](SD_CARD.md). Read the
+[shield hardware checks](SHIELD.md#before-attaching-the-shield) before
+connecting the board.
 
 ## Rebuild after a change
 
@@ -119,8 +113,8 @@ kas shell "$cfg" -c 'bitbake -c clean core-image-minimal'
 kas build "$cfg"
 ```
 
-For a clean shield kernel, U-Boot and overlay build, select the shield
-profile first. Run this when diagnosing stale artifacts. The shared
+To diagnose stale kernel, bootloader or overlay files, clean their work
+directories and regenerate the image. The shared
 cache can still supply unchanged tasks.
 
 ```bash
@@ -128,20 +122,15 @@ kas shell "$cfg" -c 'bitbake -c clean virtual/kernel u-boot bbshield-overlay cor
 kas build "$cfg"
 ```
 
-To inspect an alternate Poky target, use
-`kas build "$cfg" -t core-image-base`. The local image append and SD
-script target `core-image-minimal`. The alternate target does not
-automatically inherit those image customizations.
-
 ## Troubleshooting
 
 | Symptom | Check and resolution |
 | --- | --- |
-| Kas cannot find `meta-bb-custom` | Start from the workspace containing `bb_personal_proj`. Verify the local path in the base YAML. |
-| `bbshield.dtbo` is absent or HDMI still binds | Check the profile and deploy directory. The standard output does not include the overlay. Use `build/tmp-shield` and [check the boot path](SHIELD.md#choose-the-boot-path). |
-| `FDT_ERR_NOTFOUND` while applying the overlay | The standard base DTB lacks the required symbols. Use the matching DTB and overlay from one shield build. |
+| Kas cannot find `meta-bb-custom` | Start from the workspace containing `bb_personal_proj`. Verify the local path in the Kas file. |
+| `bbshield.dtbo` is absent or HDMI still binds | Verify `devicetree/bbshield.dtbo` in the deploy directory and [check the boot path](SHIELD.md#choose-the-boot-path). |
+| `FDT_ERR_NOTFOUND` while applying the overlay | Use the matching base DTB with symbols and overlay from the same build. |
 | `Nothing RPROVIDES 'ssh-server-openssh'` | Use the [OpenSSH image feature](SSH.md#enable-openssh-in-yocto) and rebuild. |
-| A recipe fails | Start with the first failing task and its `log.do_*` path printed by BitBake. Use the same Kas profile to reproduce it. |
+| A recipe fails | Start with the first failing task and its `log.do_*` path printed by BitBake. |
 
 See the [Kas project configuration guide](https://kas.readthedocs.io/en/latest/userguide/project-configuration.html)
 and [Yocto BSP guide](https://docs.yoctoproject.org/scarthgap/bsp-guide/bsp.html).

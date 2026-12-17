@@ -6,14 +6,14 @@
 
 The [image append](../meta-bb-custom/recipes-core/images/core-image-minimal.bbappend)
 uses Yocto's [extrausers class](https://docs.yoctoproject.org/scarthgap/ref-manual/classes.html#extrausers)
-for both standard and shield `core-image-minimal` builds.
+to configure the accounts in `core-image-minimal`.
 
 | Account | Image configuration | Intended use |
 | --- | --- | --- |
 | `debian` | Local user, home directory `/home/debian`, shell `/bin/sh`, primary group `debian` and supplementary group `sudo` | Serial and SSH login |
 | `root` | Password locked by default | Run administrative commands through `sudo` |
 
-The development login is **`debian` / `tmppwd`** on both profiles. The
+The development login is **`debian` / `tmppwd`**. The
 same password works for serial login, SSH and `sudo`. Anyone with access
 to the recipe can read it. Use this default only on an isolated test
 board. The Debian installation on eMMC has its own accounts.
@@ -40,7 +40,7 @@ absent, the account stays locked. To create a new include, run the
 following in Bash. The command preserves an existing file.
 
 ```bash
-cd /home/pta/Documents/bb_build/yocto_build_kas/bb_personal_proj
+cd "${BB_WORKSPACE:-$HOME/yocto_build_kas}/bb_personal_proj"
 (
     set -euC
     umask 077
@@ -55,7 +55,7 @@ cd /home/pta/Documents/bb_build/yocto_build_kas/bb_personal_proj
 )
 ```
 
-Return to the [workspace and build the chosen profile](PROJECT_SETUP.md#build-an-image).
+Return to the [workspace and build the image](PROJECT_SETUP.md#build-an-image).
 Deploy the updated root filesystem. Copying only the kernel or DTB leaves
 the previous account database in place.
 

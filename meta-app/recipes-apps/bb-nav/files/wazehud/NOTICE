@@ -1,0 +1,12 @@
+WazeHUD for the BeagleBone Black, ported 2026-12-16
+Source https://github.com/quangdo92/waze-hud
+Revision d23dc5b8662eb0850578e52705e37c5a290351a5
+Based on WazeHUD by ShindouAris and the WazeMod Vietnam community.
+
+The HLP receiver and state decoder in ../hlp.c adapt main/protocol/hlp_core.c,
+hlp_protocol.cpp and hlp_decoder.cpp to a GLib event loop, json-c and bounded
+C snapshots. The time-based brightness, sign priority and orientation behavior
+adapt main/display/hud_renderer.cpp and display_driver.cpp to the LVGL panels.
+alerts.bgra contains the large road alert icons from main/assets/generated_assets.cpp
+converted from RGB565 with alpha by tools/export-wazehud-icons.cpp.
+These components use the upstream GPL version 3 license included here.

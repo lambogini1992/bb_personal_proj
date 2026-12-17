@@ -1,1 +1,10 @@
 /meta-bb-custom/conf/bb-debian-password.inc
+
+# Local captures and third-party downloads
+/docs/schematics/Photos-1-001/
+/docs/schematics/Photos-1-001.zip
+/docs/waze-hud-link-sdk-ai-bundle.md
+*.btsnoop
+*.pcap
+*.pcapng
+__pycache__/

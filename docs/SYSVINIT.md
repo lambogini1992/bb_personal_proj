@@ -24,7 +24,7 @@ On the checked images, `/sbin/init` points to `init.sysvinit`,
 A runlevel report such as `N 5` means there was no previous runlevel
 and the current runlevel is 5.
 
-Both profiles install `lsblk` from `util-linux-lsblk`. Use the mount
+The image includes `lsblk` from `util-linux-lsblk`. Use the mount
 points to identify the running root filesystem before working with SD
 or eMMC storage.
 
@@ -35,10 +35,11 @@ or eMMC storage.
 | `si::sysinit:/etc/init.d/rcS` | Runs early startup tasks such as device setup and module loading. |
 | `/etc/init.d/rc 5` | Processes services for the normal runlevel. |
 | `S01networking` | Brings up loopback and wired Ethernet. DHCP can take several seconds. |
-| `S02dbus-1` | Starts the system message bus in the shield image. |
+| `S02dbus-1` | Starts the system message bus. |
 | `S09sshd` | Starts OpenSSH and creates missing host keys. |
-| `S20bluetooth` | Starts BlueZ in the shield image. |
-| `S99bb-shield` | Attaches and powers the [standalone UART5 radio](SHIELD.md#bluetooth-on-standalone-uart5) on the LCD boot path. Reports framebuffer and radio registration on both shield paths. |
+| `S20bluetooth` | Starts BlueZ. |
+| `S98bb-shield` | Attaches and powers the [standalone UART5 radio](SHIELD.md#bluetooth-on-standalone-uart5) on the LCD boot path. Reports framebuffer and radio registration on both shield paths. |
+| `S99bb-nav` | Waits in the background for the ILI9486, powered UART5 controller and the selected BlueZ profile or GATT manager before launching the [LVGL HUD](NAVIGATION.md#automatic-startup). |
 | `S99bb-usb-gadget` | Loads the composite gadget and assigns the static USB address. |
 | `respawn` entries in `/etc/inittab` | Start login sessions, including J1 `ttyS0` and USB `ttyGS0`. |
 
@@ -56,7 +57,8 @@ on the board as `debian` with `sudo`.
 | OpenSSH | `sudo /etc/init.d/sshd status`, `sudo /etc/init.d/sshd start` | Check the configuration with `sudo /usr/sbin/sshd -t` before restarting. |
 | USB gadget | `sudo /etc/init.d/bb-usb-gadget start`, `stop` or `restart` | No `status` action. Inspect `ifconfig usb0` and `lsmod`. Use J1 for restart after ejecting the host disk. |
 | Shield | `/etc/init.d/bb-shield status`, `sudo /etc/init.d/bb-shield start` or `stop` | The status is nonzero if either device is missing. Stop releases only the UART attachment created by the service. The full overlay uses the kernel driver. |
-| BlueZ | `sudo /etc/init.d/bluetooth status`, `sudo /etc/init.d/bluetooth restart` | Shield build only. A running daemon alone does not prove a radio is present. |
+| BlueZ | `sudo /etc/init.d/bluetooth status`, `sudo /etc/init.d/bluetooth restart` | Check the adapter separately with `sudo bluetoothctl show`. |
+| HUD | `sudo /etc/init.d/bb-nav status`, `start`, `stop` or `restart` | Read `/run/bb-nav.log` for the current wait reason. Status exits with 0 when running, 1 while waiting and 3 when stopped. |
 
 For a new service, follow [bb-usb-gadget_1.0.bb](../meta-bb-custom/recipes-support/bb-usb-gadget/bb-usb-gadget_1.0.bb).
 It installs an executable script under `${sysconfdir}/init.d`,

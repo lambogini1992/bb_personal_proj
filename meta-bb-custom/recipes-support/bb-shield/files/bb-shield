@@ -50,23 +50,24 @@ start_radio() {
     # BCM loads the CYW43012 patch. Plain H4 times out on Write SSP Mode.
     nohup btattach -B "$port" -P bcm -S 115200 9>&- </dev/null >/run/bb-shield-bt.log 2>&1 &
     echo "$!" >"$pidfile"
-    # sysfs can show hci0 before the firmware transfer is complete.
-    remaining=20
-    while [ "$remaining" -gt 0 ]; do
+    # A controller can disappear while btmgmt is reading its properties.
+    # Bound each request as well as the whole wait, including firmware load.
+    deadline=$(($(cut -d. -f1 /proc/uptime) + 20))
+    while [ "$(cut -d. -f1 /proc/uptime)" -lt "$deadline" ]; do
         sleep 1
         owns_port || break
         check_devices
-        if [ -n "$bt" ] && btmgmt info | grep -q "^$bt:"; then
-            btmgmt -i "$bt" power on
-            if btmgmt -i "$bt" info | grep -q 'current settings:.* powered'; then
+        if [ -n "$bt" ] && btmgmt --timeout 2 info | grep -q "^$bt:"; then
+            btmgmt --timeout 3 -i "$bt" power on
+            if btmgmt --timeout 2 -i "$bt" info | grep -q 'current settings:.* powered'; then
                 return 0
             fi
             break
         fi
-        remaining=$((remaining - 1))
     done
     echo "UART5 Bluetooth initialization failed. Check dmesg and /run/bb-shield-bt.log"
     stop_radio
+    return 1
 }
 
 check_devices() {
@@ -97,7 +98,7 @@ case "$1" in
     start)
         exec 9>/run/bb-shield.lock
         flock -n 9 || exit 1
-        start_radio
+        start_radio || exit 1
         # Allow asynchronous registration on the full shield path.
         retries=3
         while ! check_devices && [ "$retries" -gt 0 ]; do
